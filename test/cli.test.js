@@ -3,9 +3,10 @@
 import assert from 'assert';
 import { exec as execCb, spawn } from 'child_process';
 import { promisify } from 'util';
-import { appendFileSync, existsSync, rmSync } from 'fs';
+import { existsSync, readFileSync, rmSync } from 'fs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
 import { gzipSync } from 'node:zlib';
 import { Server } from './server.js';
 
@@ -51,6 +52,45 @@ describe('cli Tests', () => {
       'http://127.0.0.1:8000/page2.html',
     ]);
     assert.ok(res.stderr.includes('SEO Spider'));
+  });
+
+  it('batches report link lookups without losing links across URL pages', async () => {
+    const pageCount = 140;
+    const fixture = createServer((req, res) => {
+      const page = Number(req.url.slice('/page/'.length));
+      const next = page + 1;
+      const link = next < pageCount
+        ? `<a href="/page/${next}">Page ${next}</a>`
+        : '';
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(`<html><body>${link}</body></html>`);
+    });
+    fixture.listen(0, '127.0.0.1');
+    await once(fixture, 'listening');
+    const start = `http://127.0.0.1:${fixture.address().port}/page/0`;
+    const urlForPage = (page) => start.replace('/page/0', `/page/${page}`);
+    const reportFile = 'dist/batched/report.json';
+    try {
+      await exec(`node src/cli.js --output-json ${reportFile} ${start}`);
+      const report = JSON.parse(readFileSync(reportFile));
+      assert.strictEqual(Object.keys(report).length, pageCount);
+      assert.deepStrictEqual(report[start].outLinks, [
+        { text: 'Page 1', target: urlForPage(1), type: 'resource' },
+      ]);
+      const lastUrl = urlForPage(pageCount - 1);
+      assert.deepStrictEqual(report[lastUrl].inLinks, [
+        {
+          text: `Page ${pageCount - 1}`,
+          source: urlForPage(pageCount - 2),
+          type: 'resource',
+        },
+      ]);
+      assert.deepStrictEqual(report[lastUrl].outLinks, []);
+    } finally {
+      await new Promise((resolve) => {
+        fixture.close(resolve);
+      });
+    }
   });
 
   it('can ignore external', async () => {
@@ -153,12 +193,27 @@ describe('cli Tests', () => {
     assert.ok(existsSync('dist/test-report.json'));
   });
 
-  it('can write the same report when a checkpoint is already complete', async () => {
-    const crawl = await exec('node src/cli.js -x --checkpoint dist/crawl.jsonl http://localhost:8000/index.html');
-    const resumed = await exec('node src/cli.js --resume dist/crawl.jsonl');
-    assert.deepStrictEqual(JSON.parse(resumed.stdout), JSON.parse(crawl.stdout));
-    await assert.rejects(() => exec('node src/cli.js --resume dist/crawl.jsonl --output-json dist/crawl.jsonl'));
-    await assert.rejects(() => exec('node src/cli.js --checkpoint dist/crawl.jsonl http://localhost:8000/index.html'));
+  it('stores crawl state beside report output and resumes it from there', async () => {
+    await exec('node src/cli.js -x --checkpoint dist/ignored.sqlite --output-json dist/crawl/report.json http://localhost:8000/index.html');
+    const databasePath = 'dist/crawl/.seo-spider/crawl.sqlite';
+    assert.ok(existsSync(databasePath));
+    const database = new DatabaseSync(databasePath);
+    try {
+      const plan = database.prepare(
+        "EXPLAIN QUERY PLAN SELECT url FROM urls WHERE state = 'queued' ORDER BY rowid LIMIT ?",
+      ).all(10);
+      assert.ok(plan.some(({ detail }) => detail.includes('urls_state')));
+    } finally {
+      database.close();
+    }
+    assert.ok(!existsSync('dist/ignored.sqlite'));
+    await exec('node src/cli.js --resume --checkpoint dist/ignored-resume.sqlite --output-json dist/crawl/resumed.json');
+    assert.ok(!existsSync('dist/ignored-resume.sqlite'));
+    assert.deepStrictEqual(
+      JSON.parse(readFileSync('dist/crawl/resumed.json')),
+      JSON.parse(readFileSync('dist/crawl/report.json')),
+    );
+    await assert.rejects(() => exec('node src/cli.js --resume'));
   });
 
   it('resumes pending requests without repeating completed ones after a hard crash', async () => {
@@ -185,10 +240,10 @@ describe('cli Tests', () => {
     fixture.listen(0, '127.0.0.1');
     await once(fixture, 'listening');
     const start = `http://127.0.0.1:${fixture.address().port}/`;
-    const checkpoint = 'dist/interrupted.jsonl';
+    const reportFile = 'dist/interrupted/report.json';
     const pending = once(fixture, 'pendingRequest');
     const child = spawn(process.execPath, [
-      'src/cli.js', '-c', '1', '-u', 'Resume test', '--checkpoint', checkpoint, start,
+      'src/cli.js', '-c', '1', '-u', 'Resume test', '--output-json', reportFile, start,
     ], { stdio: 'ignore' });
     const exited = once(child, 'exit');
     try {
@@ -196,9 +251,8 @@ describe('cli Tests', () => {
       child.kill('SIGKILL');
       await exited;
       interrupted = true;
-      appendFileSync(checkpoint, '{"requestedUrl":"incomplete');
-      const { stdout } = await exec(`node src/cli.js --resume ${checkpoint}`);
-      const report = JSON.parse(stdout);
+      await exec(`node src/cli.js --resume --output-json ${reportFile}`);
+      const report = JSON.parse(readFileSync(reportFile));
       assert.strictEqual(report[start].statusCode, 302);
       assert.strictEqual(report[`${start}root`].meta.title, 'Saved page');
       assert.strictEqual(report[`${start}pending`].meta.title, 'Retried page');
@@ -207,8 +261,8 @@ describe('cli Tests', () => {
       ]);
       assert.deepStrictEqual(requests, ['/', '/root', '/pending', '/pending', '/queued', '/new']);
       assert.deepStrictEqual([...userAgents], ['Resume test']);
-      const resumedAgain = await exec(`node src/cli.js --resume ${checkpoint}`);
-      assert.deepStrictEqual(JSON.parse(resumedAgain.stdout), report);
+      await exec(`node src/cli.js --resume --output-json ${reportFile}`);
+      assert.deepStrictEqual(JSON.parse(readFileSync(reportFile)), report);
       assert.strictEqual(requests.length, 6);
     } finally {
       child.kill('SIGKILL');

@@ -20,10 +20,14 @@
     "url": "https://github.com/klcodanr/seo-spider/issues"
   },
   "homepage": "https://github.com/klcodanr/seo-spider#readme",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "c8 mocha test/*.test.js --coverage",
+    "load-test": "node scripts/load-test.js",
     "docs": "npx --yes jsdoc-to-markdown -c .jsdoc.json --files 'src/*.js'  > docs/API.md",
     "release": "np",
     "semantic-release": "semantic-release"
@@ -34,6 +38,7 @@
     "commander": "^14.0.0",
     "crawler": "^1.4.0",
     "json-2-csv": "^5.5.9",
+    "lru-cache": "^11.6.0",
     "proper-lockfile": "^4.1.2",
     "type-is": "^1.6.18"
   },
