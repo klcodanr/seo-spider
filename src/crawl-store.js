@@ -1,9 +1,4 @@
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  unlinkSync,
-} from 'node:fs';
+import { closeSync, existsSync, openSync, unlinkSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { LRUCache } from 'lru-cache';
 import lockfile from 'proper-lockfile';
@@ -179,14 +174,18 @@ export class CrawlStore {
       const store = new CrawlStore(database, release);
       if (metadata) {
         store.metadata = metadata;
-        database.prepare('INSERT INTO metadata (id, version, value) VALUES (1, ?, ?)')
+        database
+          .prepare('INSERT INTO metadata (id, version, value) VALUES (1, ?, ?)')
           .run(SCHEMA_VERSION, JSON.stringify(metadata));
-        database.prepare('INSERT INTO urls (url, state) VALUES (?, ?)')
+        database
+          .prepare('INSERT INTO urls (url, state) VALUES (?, ?)')
           .run(metadata.startUrl, 'queued');
       } else {
         const saved = database.prepare('SELECT version, value FROM metadata WHERE id = 1').get();
         if (!saved || saved.version !== SCHEMA_VERSION) {
-          throw new Error('This crawl file is missing valid crawl metadata or uses an unsupported version.');
+          throw new Error(
+            'This crawl file is missing valid crawl metadata or uses an unsupported version.',
+          );
         }
         store.metadata = JSON.parse(saved.value);
         database.prepare("UPDATE urls SET state = 'queued' WHERE state = 'running'").run();
@@ -237,13 +236,15 @@ export class CrawlStore {
   }
 
   #loadEncounteredCache() {
-    const urls = this.#database.prepare(`
+    const urls = this.#database
+      .prepare(`
       SELECT url FROM urls
       WHERE state IN ('queued', 'running', 'completed')
       ORDER BY rowid DESC
       LIMIT ?
-    `).all(ENCOUNTERED_CACHE_SIZE);
-    urls.reverse().forEach(({ url }) => this.#rememberEncountered(url));
+    `)
+      .all(ENCOUNTERED_CACHE_SIZE);
+    urls.toReversed().forEach(({ url }) => this.#rememberEncountered(url));
   }
 
   getUrlInfo(url) {
@@ -272,16 +273,8 @@ export class CrawlStore {
   }
 
   commit(requestedUrl) {
-    const changes = Array.from(this.#changes, ([info, {
-      inLinksStart,
-      includeDetails,
-    }]) => {
-      const {
-        url,
-        inLinks,
-        outLinks,
-        ...details
-      } = info;
+    const changes = Array.from(this.#changes, ([info, { inLinksStart, includeDetails }]) => {
+      const { url, inLinks, outLinks, ...details } = info;
       return {
         url,
         inLinks: inLinks.slice(inLinksStart),
@@ -320,7 +313,7 @@ export class CrawlStore {
     }
   }
 
-  * iterateUrls() {
+  *iterateUrls() {
     const placeholders = Array(REPORT_BATCH_SIZE).fill('?').join(', ');
     const page = this.#database.prepare(
       `SELECT rowid, url, details FROM urls WHERE rowid > ? ORDER BY rowid LIMIT ${REPORT_BATCH_SIZE}`,
@@ -336,10 +329,7 @@ export class CrawlStore {
       const rows = page.all(lastRowId);
       if (rows.length === 0) return;
       const urlValues = rows.map(({ url }) => url);
-      const parameters = [
-        ...urlValues,
-        ...Array(REPORT_BATCH_SIZE - urlValues.length).fill(null),
-      ];
+      const parameters = [...urlValues, ...Array(REPORT_BATCH_SIZE - urlValues.length).fill(null)];
       const inLinksByUrl = new Map();
       for (const { target_url: targetUrl, in_link: link } of inLinks.all(...parameters)) {
         if (!inLinksByUrl.has(targetUrl)) inLinksByUrl.set(targetUrl, []);
@@ -352,17 +342,20 @@ export class CrawlStore {
       }
       for (const row of rows) {
         lastRowId = row.rowid;
-        yield [row.url, {
-          url: row.url,
-          ...JSON.parse(row.details),
-          inLinks: inLinksByUrl.get(row.url) || [],
-          outLinks: outLinksByUrl.get(row.url) || [],
-        }];
+        yield [
+          row.url,
+          {
+            url: row.url,
+            ...JSON.parse(row.details),
+            inLinks: inLinksByUrl.get(row.url) || [],
+            outLinks: outLinksByUrl.get(row.url) || [],
+          },
+        ];
       }
     }
   }
 
-  * iterateLinks(direction) {
+  *iterateLinks(direction) {
     const column = direction === 'in' ? 'in_link' : 'out_link';
     const source = direction === 'in' ? 'target_url' : 'source_url';
     const page = this.#database.prepare(

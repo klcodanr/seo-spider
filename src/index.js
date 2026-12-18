@@ -46,7 +46,6 @@ const MARKUP_TYPES = ['html', 'xhtml', 'text/xml', 'application/xml', '+xml'];
  */
 
 export const DEFAULTS = Object.seal({
-  // eslint-disable-next-line no-script-url
   DISALLOWED_PREFIXES: ['#', 'data:', 'javascript:', 'mailto'],
   LINK_SELECTOR: 'a[href]',
   MEDIA_LINK_SELECTOR: 'audio[src],embed[src],img[src],source[src],video[src]',
@@ -143,7 +142,7 @@ export class SeoSpider {
     return this.#store ? this.#store.toObject() : this.#urls;
   }
 
-  * iterateUrls() {
+  *iterateUrls() {
     if (this.#store) {
       yield* this.#store.iterateUrls();
     } else {
@@ -151,12 +150,12 @@ export class SeoSpider {
     }
   }
 
-  * iterateLinks(direction) {
+  *iterateLinks(direction) {
     if (this.#store) {
       yield* this.#store.iterateLinks(direction);
     } else {
       for (const [url, info] of Object.entries(this.#urls)) {
-        const links = direction === 'in' ? info.inLinks : (info.outLinks || []);
+        const links = direction === 'in' ? info.inLinks : info.outLinks || [];
         for (const link of links) {
           yield direction === 'in' ? { ...link, target: url } : { ...link, source: url };
         }
@@ -253,10 +252,7 @@ export class SeoSpider {
       }
       const { href, src } = el.attribs;
       let link = href || src;
-      if (
-        !link
-        || DEFAULTS.DISALLOWED_PREFIXES.find((pfx) => link.startsWith(pfx))
-      ) {
+      if (!link || DEFAULTS.DISALLOWED_PREFIXES.find((pfx) => link.startsWith(pfx))) {
         return undefined;
       }
       link = this.resolveUrl(link);
@@ -299,9 +295,10 @@ export class SeoSpider {
    */
   handleRedirects(res) {
     let source = res.options.uri;
-    // eslint-disable-next-line no-underscore-dangle
+    // This private field is part of the crawler package's redirect response.
+    // oxlint-disable-next-line no-underscore-dangle
     if (res.request._redirect?.redirectsFollowed > 0) {
-      // eslint-disable-next-line no-underscore-dangle
+      // oxlint-disable-next-line no-underscore-dangle
       for (const redirect of res.request._redirect?.redirects || []) {
         const sourceInfo = this.getUrlInfo(source, true);
         const { redirectUri, statusCode } = redirect;
@@ -347,11 +344,11 @@ export class SeoSpider {
 
       let { $ } = res;
       if (
-        !$
-        && this.#options.jQuery === undefined
-        && this.#options.jquery === undefined
-        && res.options.method !== 'HEAD'
-        && typeIs.is(res.headers['content-type'], MARKUP_TYPES)
+        !$ &&
+        this.#options.jQuery === undefined &&
+        this.#options.jquery === undefined &&
+        res.options.method !== 'HEAD' &&
+        typeIs.is(res.headers['content-type'], MARKUP_TYPES)
       ) {
         $ = load(res.body.toString());
       }
@@ -374,22 +371,20 @@ export class SeoSpider {
    */
   extractMedia($, crawler, url) {
     const links = [];
-    $(this.#options.mediaLinkSelector || DEFAULTS.MEDIA_LINK_SELECTOR).each(
-      (_idx, el) => {
-        const link = this.handleLink({
-          el,
-          crawler,
-          $,
-          url,
-          attributes: ['alt'],
-          type: 'media',
-          innerText: false,
-        });
-        if (link) {
-          links.push(link);
-        }
-      },
-    );
+    $(this.#options.mediaLinkSelector || DEFAULTS.MEDIA_LINK_SELECTOR).each((_idx, el) => {
+      const link = this.handleLink({
+        el,
+        crawler,
+        $,
+        url,
+        attributes: ['alt'],
+        type: 'media',
+        innerText: false,
+      });
+      if (link) {
+        links.push(link);
+      }
+    });
     return links;
   }
 
@@ -399,14 +394,11 @@ export class SeoSpider {
    * @returns {Record<string,string>}
    */
   extractHeaders(res) {
-    // eslint-disable-next-line no-param-reassign
     return Object.fromEntries(
-      (this.#options.extractHeaders || DEFAULTS.EXTRACT_HEADERS).map(
-        (header) => {
-          const headerValue = res.request.response.headers[header];
-          return [header, headerValue];
-        },
-      ),
+      (this.#options.extractHeaders || DEFAULTS.EXTRACT_HEADERS).map((header) => {
+        const headerValue = res.request.response.headers[header];
+        return [header, headerValue];
+      }),
     );
   }
 
@@ -443,15 +435,13 @@ export class SeoSpider {
    */
   extractMetaTags($) {
     return Object.fromEntries(
-      (this.#options.extractMetaTags || DEFAULTS.EXTRACT_META_TAGS).map(
-        (meta) => {
-          let value = $(`head meta[name="${meta}"]`)?.attr('content');
-          if (!meta.includes(':') && !value) {
-            value = $($(`head ${meta}`))?.text();
-          }
-          return [meta, value];
-        },
-      ),
+      (this.#options.extractMetaTags || DEFAULTS.EXTRACT_META_TAGS).map((meta) => {
+        let value = $(`head meta[name="${meta}"]`)?.attr('content');
+        if (!meta.includes(':') && !value) {
+          value = $($(`head ${meta}`))?.text();
+        }
+        return [meta, value];
+      }),
     );
   }
 
@@ -464,9 +454,7 @@ export class SeoSpider {
    */
   extractResourceLinks($, crawler, url) {
     const links = [];
-    $(
-      this.#options.resourceLinkSelector || DEFAULTS.RESOURCE_LINK_SELECTOR,
-    ).each((_idx, el) => {
+    $(this.#options.resourceLinkSelector || DEFAULTS.RESOURCE_LINK_SELECTOR).each((_idx, el) => {
       const link = this.handleLink({
         el,
         crawler,

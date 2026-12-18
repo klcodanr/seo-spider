@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 import { program, InvalidArgumentError } from 'commander';
 import { createWriteStream } from 'node:fs';
-import {
-  lstat, mkdir, mkdtemp, readFile, realpath, rm, stat,
-} from 'fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, stat } from 'fs/promises';
 import { basename, join, dirname } from 'path';
 import { tmpdir } from 'os';
 import { Readable } from 'node:stream';
@@ -112,7 +110,7 @@ class Cli {
         Cli.#parseArray,
       )
       .option(
-        '-c <maxConnections>, --max-connections <maxConnections>',
+        '-c, --max-connections <maxConnections>',
         'The maximum number of connections, 10 by default',
         Cli.#parseInteger,
       )
@@ -135,42 +133,33 @@ class Cli {
         '-p, --ignore-pattern <ignorePattern>',
         'Ignore urls matching the specified pattern. These urls will neither be crawled nor checked',
       )
-      .option(
-        '-l, --rate-limit <rateLimit>',
-        'the rate limit in milliseconds',
-        Cli.#parseInteger,
-      )
+      .option('-l, --rate-limit <rateLimit>', 'the rate limit in milliseconds', Cli.#parseInteger)
       .option(
         '-t, --timeout <timeout>',
         'the maximum duration before a request will be aborted in milliseconds',
         Cli.#parseInteger,
       )
-      .option(
-        '-u, --user-agent <userAgent>',
-        'Set the user-agent header',
-        `SEO-Spider/${version}`,
-      )
+      .option('-u, --user-agent <userAgent>', 'Set the user-agent header', `SEO-Spider/${version}`)
       .option('--link-selector <linkSelector>', 'Override the link selector')
       .option(
         '--resource-link-selector <resourceLinkSelector>',
         'Override the resource link selector',
       )
-      .option(
-        '--media-link-selector <mediaLinkSelector>',
-        'Override the media link selector',
-      )
+      .option('--media-link-selector <mediaLinkSelector>', 'Override the media link selector')
       .option(
         '--output-csv <directory>',
         'Write the output as CSV files to the specified directory',
       )
       .option('--output-json [type]', 'Write the output a JSON file')
-      .option('--checkpoint [file]', 'Deprecated and ignored; crawl state is stored beside report output')
+      .option(
+        '--checkpoint [file]',
+        'Deprecated and ignored; crawl state is stored beside report output',
+      )
       .option('--resume', 'Resume the crawl associated with the report output directory')
       .option('--config <config>', 'Use a configuration JSON file');
 
     program.parse(argv || process.argv);
 
-    // eslint-disable-next-line prefer-destructuring
     this.#start = program.args[0];
     this.#options = program.opts();
   }
@@ -183,10 +172,16 @@ class Cli {
     }
     const { resume } = this.#options;
     const resumeOptions = ['resume', 'outputCsv', 'outputJson', 'checkpoint'];
-    if (resume && (this.#start || Object.keys(this.#options).some((key) => (
-      program.getOptionValueSource(key) === 'cli' && !resumeOptions.includes(key)
-    )))) {
-      program.error('--resume uses the original crawl settings; only output options may be supplied.');
+    if (
+      resume &&
+      (this.#start ||
+        Object.keys(this.#options).some(
+          (key) => program.getOptionValueSource(key) === 'cli' && !resumeOptions.includes(key),
+        ))
+    ) {
+      program.error(
+        '--resume uses the original crawl settings; only output options may be supplied.',
+      );
     }
     if (!resume && !this.#start) {
       program.error("error: missing required argument 'startUrl'");
@@ -194,9 +189,15 @@ class Cli {
     const { storePath, temporaryDirectory } = await this.validateParams(resume);
     const options = { ...this.#options };
     ['checkpoint', 'config', ...resumeOptions].forEach((key) => delete options[key]);
-    const store = await CrawlStore.open(storePath, resume ? undefined : {
-      startUrl: this.#start, options,
-    });
+    const store = await CrawlStore.open(
+      storePath,
+      resume
+        ? undefined
+        : {
+            startUrl: this.#start,
+            options,
+          },
+    );
     try {
       const crawlOptions = store.metadata.options;
       const progress = new Progress(crawlOptions);
@@ -220,11 +221,19 @@ class Cli {
 
   async output(spider) {
     if (this.#options.outputCsv) {
-      await Cli.#writeCsv(join(this.#options.outputCsv, 'urls.csv'), function* urlRows() {
-        for (const [, info] of spider.iterateUrls()) yield info;
-      }, ['inLinks', 'outLinks']);
-      await Cli.#writeCsv(join(this.#options.outputCsv, 'inlinks.csv'), () => spider.iterateLinks('in'));
-      await Cli.#writeCsv(join(this.#options.outputCsv, 'outlinks.csv'), () => spider.iterateLinks('out'));
+      await Cli.#writeCsv(
+        join(this.#options.outputCsv, 'urls.csv'),
+        function* urlRows() {
+          for (const [, info] of spider.iterateUrls()) yield info;
+        },
+        ['inLinks', 'outLinks'],
+      );
+      await Cli.#writeCsv(join(this.#options.outputCsv, 'inlinks.csv'), () =>
+        spider.iterateLinks('in'),
+      );
+      await Cli.#writeCsv(join(this.#options.outputCsv, 'outlinks.csv'), () =>
+        spider.iterateLinks('out'),
+      );
     } else if (typeof this.#options.outputJson === 'string') {
       await Cli.#writeJson(this.#options.outputJson, spider.iterateUrls());
       process.stderr.write(`Report written to ${this.#options.outputJson}\n`);
@@ -274,7 +283,6 @@ class Cli {
       yield `${header}\n`;
       for (const row of createRows()) {
         // Keep only one converted record in memory while honoring output backpressure.
-        // eslint-disable-next-line no-await-in-loop
         yield `${await json2csv([row], { keys, prependHeader: false })}\n`;
       }
     }
@@ -282,12 +290,15 @@ class Cli {
   }
 
   async validateParams(resume) {
-    const outputDirectory = this.#options.outputCsv
-      || (typeof this.#options.outputJson === 'string'
+    const outputDirectory =
+      this.#options.outputCsv ||
+      (typeof this.#options.outputJson === 'string'
         ? dirname(this.#options.outputJson)
         : undefined);
     if (resume && !outputDirectory) {
-      throw new Error('--resume requires --output-json <file> or --output-csv <directory> to locate the crawl database.');
+      throw new Error(
+        '--resume requires --output-json <file> or --output-csv <directory> to locate the crawl database.',
+      );
     }
 
     let storePath;
@@ -309,9 +320,11 @@ class Cli {
       if (error.code !== 'ENOENT') throw error;
     }
     if (this.#options.outputCsv) {
-      await Promise.all(['urls.csv', 'inlinks.csv', 'outlinks.csv'].map((name) => (
-        Cli.#checkFile(join(this.#options.outputCsv, name), storePath, storeStats)
-      )));
+      await Promise.all(
+        ['urls.csv', 'inlinks.csv', 'outlinks.csv'].map((name) =>
+          Cli.#checkFile(join(this.#options.outputCsv, name), storePath, storeStats),
+        ),
+      );
     } else if (typeof this.#options.outputJson === 'string') {
       await Cli.#checkFile(this.#options.outputJson, storePath, storeStats);
     }
