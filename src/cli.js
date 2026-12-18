@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { program, InvalidArgumentError } from 'commander';
 import {
-  lstat, mkdir, readFile, writeFile,
+  lstat, mkdir, readFile, realpath, stat, writeFile,
 } from 'fs/promises';
-import { join, dirname } from 'path';
+import { basename, join, dirname } from 'path';
 import { json2csv } from 'json-2-csv';
 import { createRequire } from 'node:module';
 import { Progress } from './progress.js';
 import { SeoSpider } from './index.js';
+import { CrawlCheckpoint } from './checkpoint.js';
 
 const require = createRequire(import.meta.url);
 
@@ -29,12 +30,18 @@ class Cli {
     }
   }
 
-  static async #checkFile(file) {
-    Cli.#checkDirectory(dirname(file));
+  static async #checkFile(file, checkpointPath, resumeStats) {
+    await Cli.#checkDirectory(dirname(file));
+    if (checkpointPath && join(await realpath(dirname(file)), basename(file)) === checkpointPath) {
+      throw new Error('The report and checkpoint must use different files.');
+    }
     try {
       const stats = await lstat(file);
       if (!stats.isFile()) {
         throw new Error(`Invalid file: ${file}`);
+      }
+      if (resumeStats && stats.dev === resumeStats.dev && stats.ino === resumeStats.ino) {
+        throw new Error('The report and checkpoint must use different files.');
       }
     } catch (err) {
       if (err.code !== 'ENOENT') {
@@ -83,7 +90,7 @@ class Cli {
       .description(
         'Crawl websites and extract relevant information including metadata and in/out links',
       )
-      .argument('<startUrl>', 'The start URL for the crawl')
+      .argument('[startUrl]', 'The start URL for the crawl (omit when resuming)')
       .option(
         '-a, --allowed-hosts <allowedHosts>',
         'The list of hosts which will be crawled. The hostname of the start URL will be added to this list',
@@ -153,6 +160,8 @@ class Cli {
         'Write the output as CSV files to the specified directory',
       )
       .option('--output-json [type]', 'Write the output a JSON file')
+      .option('--checkpoint <file>', 'Save crawl results as they arrive to a new local file')
+      .option('--resume <file>', 'Continue a crawl from its checkpoint')
       .option('--config <config>', 'Use a configuration JSON file');
 
     program.parse(argv || process.argv);
@@ -164,30 +173,53 @@ class Cli {
 
   async run() {
     process.stderr.write(`SEO Spider v${version}\n`);
-    this.validateParams();
     if (this.#options.config) {
       const config = JSON.parse(await readFile(this.#options.config));
       this.#options = { ...config, ...this.#options };
     }
-    const progress = new Progress(this.#options);
-    const spider = new SeoSpider(this.#start, this.#options, progress);
-
-    process.on('SIGINT', () => {
-      process.stderr.write('Caught interrupt, writing output');
-      this.output(spider).then(() => process.exit());
-    });
-    await spider.crawl();
-    await this.output(spider);
+    const { checkpoint, resume } = this.#options;
+    const resumeOptions = ['resume', 'outputCsv', 'outputJson'];
+    if (resume && (this.#start || checkpoint || Object.keys(this.#options).some((key) => (
+      program.getOptionValueSource(key) === 'cli' && !resumeOptions.includes(key)
+    )))) {
+      program.error('--resume uses the original crawl settings; only output options may be supplied.');
+    }
+    if (!resume && !this.#start) {
+      program.error("error: missing required argument 'startUrl'");
+    }
+    const checkpointPath = await this.validateParams(checkpoint, resume);
+    const options = { ...this.#options };
+    ['checkpoint', 'config', ...resumeOptions].forEach((key) => delete options[key]);
+    const { checkpoint: journal, state } = checkpointPath
+      ? await CrawlCheckpoint.open(checkpointPath, resume ? undefined : {
+        startUrl: this.#start, options,
+      })
+      : {};
+    try {
+      const crawlOptions = state?.options ?? options;
+      const progress = new Progress(crawlOptions);
+      const spider = new SeoSpider(state?.startUrl ?? this.#start, crawlOptions, progress, journal);
+      const interrupt = () => {
+        process.stderr.write('Caught interrupt, writing output');
+        this.output(spider.urls).then(() => process.exit());
+      };
+      process.once('SIGINT', interrupt);
+      try {
+        await spider.crawl(state);
+      } finally {
+        process.off('SIGINT', interrupt);
+      }
+      await this.output(spider.urls);
+    } finally {
+      await journal?.close();
+    }
   }
 
-  /**
-   * @param {SeoSpider} spider
-   */
-  async output(spider) {
+  async output(urls) {
     if (this.#options.outputCsv) {
       await writeFile(
         join(this.#options.outputCsv, 'urls.csv'),
-        await json2csv(Object.values(spider.urls), {
+        await json2csv(Object.values(urls), {
           excludeKeys: ['inLinks', 'outLinks'],
         }),
       );
@@ -195,7 +227,7 @@ class Cli {
       await writeFile(
         join(this.#options.outputCsv, 'inlinks.csv'),
         await json2csv(
-          Object.values(spider.urls).flatMap((info) => info.inLinks.map((inlink) => ({
+          Object.values(urls).flatMap((info) => info.inLinks.map((inlink) => ({
             ...inlink,
             target: info.url,
           }))),
@@ -205,7 +237,7 @@ class Cli {
       await writeFile(
         join(this.#options.outputCsv, 'outlinks.csv'),
         await json2csv(
-          Object.values(spider.urls).flatMap((info) => info.outLinks?.map((outlink) => ({
+          Object.values(urls).flatMap((info) => (info.outLinks || []).map((outlink) => ({
             ...outlink,
             source: info.url,
           }))),
@@ -215,22 +247,35 @@ class Cli {
     } else if (typeof this.#options.outputJson === 'string') {
       await writeFile(
         this.#options.outputJson,
-        JSON.stringify(spider.urls, null, 2),
+        JSON.stringify(urls, null, 2),
       );
       process.stderr.write(`Report written to ${this.#options.outputJson}\n`);
     } else {
-      process.stdout.write(JSON.stringify(spider.urls, null, 2));
+      process.stdout.write(JSON.stringify(urls, null, 2));
     }
   }
 
-  async validateParams() {
-    if (this.#options.outputCsv) {
-      await Cli.#checkFile(join(this.#options.outputCsv, 'urls.csv'));
-      await Cli.#checkFile(join(this.#options.outputCsv, 'inlinks.csv'));
-      await Cli.#checkFile(join(this.#options.outputCsv, 'outlinks.csv'));
-    } else if (typeof this.#options.outputJson === 'string') {
-      await Cli.#checkFile(this.#options.outputJson);
+  async validateParams(checkpoint, resume) {
+    if (checkpoint) {
+      await Cli.#checkDirectory(dirname(checkpoint));
     }
+    const checkpointPath = checkpoint && join(
+      await realpath(dirname(checkpoint)),
+      basename(checkpoint),
+    );
+    const resumePath = resume && await realpath(resume);
+    const resumeStats = resumePath && await stat(resumePath);
+    if (resumeStats && !resumeStats.isFile()) {
+      throw new Error(`Invalid checkpoint file: ${resume}`);
+    }
+    if (this.#options.outputCsv) {
+      await Promise.all(['urls.csv', 'inlinks.csv', 'outlinks.csv'].map((name) => (
+        Cli.#checkFile(join(this.#options.outputCsv, name), checkpointPath, resumeStats)
+      )));
+    } else if (typeof this.#options.outputJson === 'string') {
+      await Cli.#checkFile(this.#options.outputJson, checkpointPath, resumeStats);
+    }
+    return checkpointPath || resumePath;
   }
 }
 

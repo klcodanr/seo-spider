@@ -1,4 +1,8 @@
 import Crawler from 'crawler';
+import { load } from 'cheerio/slim';
+import typeIs from 'type-is';
+
+const MARKUP_TYPES = ['html', 'xhtml', 'text/xml', 'application/xml', '+xml'];
 
 /**
  * @typedef SeoSpiderOptions
@@ -100,6 +104,8 @@ export class SeoSpider {
 
   #startUrl;
 
+  #checkpoint;
+
   /**
    * @type {Record<string,UrlInfo>}
    */
@@ -110,10 +116,12 @@ export class SeoSpider {
    * @param {string} startUrl the URL to start
    * @param {SeoSpiderOptions} options
    * @param {import('./progress.js').Progress} progress
+   * @param {import('./checkpoint.js').CrawlCheckpoint} [checkpoint]
    */
-  constructor(startUrl, options, progress) {
+  constructor(startUrl, options, progress, checkpoint) {
     this.#options = options;
     this.#progress = progress;
+    this.#checkpoint = checkpoint;
     this.#startUrl = startUrl;
     const parsedStart = new URL(startUrl);
     this.#hosts.push(parsedStart.host);
@@ -126,13 +134,21 @@ export class SeoSpider {
     }
   }
 
-  crawl() {
+  crawl(state) {
+    if (state) {
+      this.urls = state.urls;
+      this.#encountered = state.completed;
+    }
+    const pending = state ? state.pending : [this.#startUrl];
+    if (pending.length === 0) return Promise.resolve();
     this.#progress.start(`Starting crawl of ${this.#startUrl}`);
     const crawler = new Crawler({
+      // Parse with the current Cheerio after checking the final response host.
+      jQuery: false,
       ...this.#options,
       callback: (error, res, done) => {
         if (error) {
-          const info = this.getUrlInfo(res.options.uri);
+          const info = this.getUrlInfo(res.options.uri, true);
           info.statusCode = 'ERROR';
           info.error = error;
           this.#progress.log(
@@ -142,12 +158,11 @@ export class SeoSpider {
         } else {
           this.handleResponse(res, crawler);
         }
+        this.#checkpoint?.commit(res.options.uri);
         done();
       },
       logger: this.#progress,
     });
-    crawler.queue([this.#startUrl]);
-
     crawler.on('request', () => this.#progress.increment());
     crawler.on('schedule', (op) => {
       this.#encountered.add(op.uri);
@@ -159,14 +174,17 @@ export class SeoSpider {
         this.#progress.stop('Crawl complete!');
         resolve();
       });
+      crawler.queue(pending);
     });
   }
 
-  getUrlInfo(url) {
+  getUrlInfo(url, includeDetails = false) {
     if (!this.urls[url]) {
       this.urls[url] = { url, inLinks: [] };
     }
-    return this.urls[url];
+    const info = this.urls[url];
+    this.#checkpoint?.touch(info, includeDetails);
+    return info;
   }
 
   /**
@@ -210,6 +228,7 @@ export class SeoSpider {
       });
       if (!this.#encountered.has(link)) {
         op.crawler.queue(link);
+        this.#checkpoint?.queue(link);
       }
       return {
         ...additional,
@@ -235,7 +254,7 @@ export class SeoSpider {
     if (res.request._redirect?.redirectsFollowed > 0) {
       // eslint-disable-next-line no-underscore-dangle
       for (const redirect of res.request._redirect?.redirects || []) {
-        const sourceInfo = this.getUrlInfo(source);
+        const sourceInfo = this.getUrlInfo(source, true);
         const { redirectUri, statusCode } = redirect;
         sourceInfo.statusCode = statusCode;
         sourceInfo.headers = { Location: redirectUri };
@@ -261,13 +280,13 @@ export class SeoSpider {
    * @param {Crawler} crawler
    */
   handleResponse(res, crawler) {
-    const { statusCode, $ } = res;
+    const { statusCode } = res;
     const url = res.request.uri.href;
     this.#progress.log('info', `Handling response for: ${url}`);
 
     this.handleRedirects(res);
 
-    const urlInfo = this.getUrlInfo(url);
+    const urlInfo = this.getUrlInfo(url, true);
     urlInfo.statusCode = statusCode;
     urlInfo.size = parseInt(
       res.request.response.headers['content-length'] || res.body.length || 0,
@@ -277,6 +296,16 @@ export class SeoSpider {
     if (this.shouldParseUrl(url)) {
       urlInfo.headers = this.extractHeaders(res);
 
+      let { $ } = res;
+      if (
+        !$
+        && this.#options.jQuery === undefined
+        && this.#options.jquery === undefined
+        && res.options.method !== 'HEAD'
+        && typeIs.is(res.headers['content-type'], MARKUP_TYPES)
+      ) {
+        $ = load(res.body.toString());
+      }
       if ($) {
         urlInfo.meta = this.extractMetaTags($);
         urlInfo.outLinks = this.extractLinks($, crawler, url);
