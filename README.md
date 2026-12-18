@@ -26,12 +26,12 @@ or use with npx:
 
 
 ```
-Usage: seo-spider [options] <startUrl>
+Usage: seo-spider [options] [startUrl]
 
 Crawl websites and extract relevant information including metadata and in/out links
 
 Arguments:
-  startUrl                                                 The start URL for the crawl
+  startUrl                                                 The start URL for the crawl (omit when resuming)
 
 Options:
   -V, --version                                            output the version number
@@ -53,9 +53,33 @@ Options:
   --media-link-selector <mediaLinkSelector>                Override the media link selector
   --output-csv <directory>                                 Write the output as CSV files to the specified directory
   --output-json [type]                                     Write the output a JSON file
+  --checkpoint <file>                                      Save crawl results as they arrive to a new local file
+  --resume <file>                                          Continue a crawl from its checkpoint
   --config <config>                                        Use a configuration JSON file
   -h, --help                                               display help for command
 ```
+
+## Resuming an interrupted crawl
+
+Pass `--checkpoint` to save completed responses and newly discovered URLs as the crawl runs:
+
+```sh
+npx seo-spider https://example.com/ --checkpoint crawl.jsonl --output-json report.json
+```
+
+If the process crashes, restart it with the same checkpoint:
+
+```sh
+npx seo-spider --resume crawl.jsonl --output-json report.json
+```
+
+Resume uses the original crawl settings, skips requests whose responses were
+saved, and retries unfinished requests. It keeps saving to the same checkpoint,
+so you can run the same command again after another interruption. After a hard
+crash, it may wait up to about 11 seconds for the previous writer's lock to expire.
+When the crawl finishes, the report includes results from all attempts. You can
+also use `--output-csv`, or omit the output option to print JSON. Use a new
+checkpoint filename when starting a fresh crawl.
 
 ## Configuration JSON
 
