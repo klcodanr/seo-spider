@@ -106,7 +106,7 @@ class Cli {
         Cli.#parseArray,
       )
       .option(
-        '-c <maxConnections>, --max-connections <maxConnections>',
+        '-c, --max-connections <maxConnections>',
         'The maximum number of connections, 10 by default',
         Cli.#parseInteger,
       )
