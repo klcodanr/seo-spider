@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 import { program, InvalidArgumentError } from 'commander';
-import {
-  lstat, mkdir, readFile, realpath, stat, writeFile,
-} from 'fs/promises';
+import { lstat, mkdir, readFile, realpath, stat, writeFile } from 'fs/promises';
 import { basename, join, dirname } from 'path';
 import { json2csv } from 'json-2-csv';
 import { createRequire } from 'node:module';
@@ -131,30 +129,19 @@ class Cli {
         '-p, --ignore-pattern <ignorePattern>',
         'Ignore urls matching the specified pattern. These urls will neither be crawled nor checked',
       )
-      .option(
-        '-l, --rate-limit <rateLimit>',
-        'the rate limit in milliseconds',
-        Cli.#parseInteger,
-      )
+      .option('-l, --rate-limit <rateLimit>', 'the rate limit in milliseconds', Cli.#parseInteger)
       .option(
         '-t, --timeout <timeout>',
         'the maximum duration before a request will be aborted in milliseconds',
         Cli.#parseInteger,
       )
-      .option(
-        '-u, --user-agent <userAgent>',
-        'Set the user-agent header',
-        `SEO-Spider/${version}`,
-      )
+      .option('-u, --user-agent <userAgent>', 'Set the user-agent header', `SEO-Spider/${version}`)
       .option('--link-selector <linkSelector>', 'Override the link selector')
       .option(
         '--resource-link-selector <resourceLinkSelector>',
         'Override the resource link selector',
       )
-      .option(
-        '--media-link-selector <mediaLinkSelector>',
-        'Override the media link selector',
-      )
+      .option('--media-link-selector <mediaLinkSelector>', 'Override the media link selector')
       .option(
         '--output-csv <directory>',
         'Write the output as CSV files to the specified directory',
@@ -166,7 +153,6 @@ class Cli {
 
     program.parse(argv || process.argv);
 
-    // eslint-disable-next-line prefer-destructuring
     this.#start = program.args[0];
     this.#options = program.opts();
   }
@@ -179,10 +165,17 @@ class Cli {
     }
     const { checkpoint, resume } = this.#options;
     const resumeOptions = ['resume', 'outputCsv', 'outputJson'];
-    if (resume && (this.#start || checkpoint || Object.keys(this.#options).some((key) => (
-      program.getOptionValueSource(key) === 'cli' && !resumeOptions.includes(key)
-    )))) {
-      program.error('--resume uses the original crawl settings; only output options may be supplied.');
+    if (
+      resume &&
+      (this.#start ||
+        checkpoint ||
+        Object.keys(this.#options).some(
+          (key) => program.getOptionValueSource(key) === 'cli' && !resumeOptions.includes(key),
+        ))
+    ) {
+      program.error(
+        '--resume uses the original crawl settings; only output options may be supplied.',
+      );
     }
     if (!resume && !this.#start) {
       program.error("error: missing required argument 'startUrl'");
@@ -191,9 +184,15 @@ class Cli {
     const options = { ...this.#options };
     ['checkpoint', 'config', ...resumeOptions].forEach((key) => delete options[key]);
     const { checkpoint: journal, state } = checkpointPath
-      ? await CrawlCheckpoint.open(checkpointPath, resume ? undefined : {
-        startUrl: this.#start, options,
-      })
+      ? await CrawlCheckpoint.open(
+          checkpointPath,
+          resume
+            ? undefined
+            : {
+                startUrl: this.#start,
+                options,
+              },
+        )
       : {};
     try {
       const crawlOptions = state?.options ?? options;
@@ -227,28 +226,29 @@ class Cli {
       await writeFile(
         join(this.#options.outputCsv, 'inlinks.csv'),
         await json2csv(
-          Object.values(urls).flatMap((info) => info.inLinks.map((inlink) => ({
-            ...inlink,
-            target: info.url,
-          }))),
+          Object.values(urls).flatMap((info) =>
+            info.inLinks.map((inlink) => ({
+              ...inlink,
+              target: info.url,
+            })),
+          ),
         ),
       );
 
       await writeFile(
         join(this.#options.outputCsv, 'outlinks.csv'),
         await json2csv(
-          Object.values(urls).flatMap((info) => (info.outLinks || []).map((outlink) => ({
-            ...outlink,
-            source: info.url,
-          }))),
+          Object.values(urls).flatMap((info) =>
+            info.outLinks?.map((outlink) => ({
+              ...outlink,
+              source: info.url,
+            })),
+          ),
         ),
       );
       // handle CSVs
     } else if (typeof this.#options.outputJson === 'string') {
-      await writeFile(
-        this.#options.outputJson,
-        JSON.stringify(urls, null, 2),
-      );
+      await writeFile(this.#options.outputJson, JSON.stringify(urls, null, 2));
       process.stderr.write(`Report written to ${this.#options.outputJson}\n`);
     } else {
       process.stdout.write(JSON.stringify(urls, null, 2));
@@ -259,19 +259,19 @@ class Cli {
     if (checkpoint) {
       await Cli.#checkDirectory(dirname(checkpoint));
     }
-    const checkpointPath = checkpoint && join(
-      await realpath(dirname(checkpoint)),
-      basename(checkpoint),
-    );
-    const resumePath = resume && await realpath(resume);
-    const resumeStats = resumePath && await stat(resumePath);
+    const checkpointPath =
+      checkpoint && join(await realpath(dirname(checkpoint)), basename(checkpoint));
+    const resumePath = resume && (await realpath(resume));
+    const resumeStats = resumePath && (await stat(resumePath));
     if (resumeStats && !resumeStats.isFile()) {
       throw new Error(`Invalid checkpoint file: ${resume}`);
     }
     if (this.#options.outputCsv) {
-      await Promise.all(['urls.csv', 'inlinks.csv', 'outlinks.csv'].map((name) => (
-        Cli.#checkFile(join(this.#options.outputCsv, name), checkpointPath, resumeStats)
-      )));
+      await Promise.all(
+        ['urls.csv', 'inlinks.csv', 'outlinks.csv'].map((name) =>
+          Cli.#checkFile(join(this.#options.outputCsv, name), checkpointPath, resumeStats),
+        ),
+      );
     } else if (typeof this.#options.outputJson === 'string') {
       await Cli.#checkFile(this.#options.outputJson, checkpointPath, resumeStats);
     }

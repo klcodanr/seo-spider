@@ -2,28 +2,30 @@
   "name": "seo-spider",
   "version": "1.2.0",
   "description": "Crawl websites and generate SEO reports",
-  "main": "src/index.js",
-  "bin": {
-    "seo-spider": "src/cli.js"
+  "homepage": "https://github.com/klcodanr/seo-spider#readme",
+  "bugs": {
+    "url": "https://github.com/klcodanr/seo-spider/issues"
   },
-  "type": "module",
-  "author": "Dan Klco",
   "license": "ISC",
-  "publishConfig": {
-    "access": "public"
-  },
+  "author": "Dan Klco",
   "repository": {
     "type": "git",
     "url": "https://github.com/klcodanr/seo-spider.git"
   },
-  "bugs": {
-    "url": "https://github.com/klcodanr/seo-spider/issues"
+  "bin": {
+    "seo-spider": "src/cli.js"
   },
-  "homepage": "https://github.com/klcodanr/seo-spider#readme",
+  "type": "module",
+  "main": "src/index.js",
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
-    "test": "c8 mocha test/*.test.js --coverage",
+    "lint": "oxlint src test",
+    "lint:fix": "oxlint --fix src test",
+    "format": "oxfmt --write src test package.json vitest.config.js .nycrc.json .oxlintrc.json .oxfmtrc.json .github/workflows",
+    "format:check": "oxfmt --check src test package.json vitest.config.js .nycrc.json .oxlintrc.json .oxfmtrc.json .github/workflows",
+    "test": "c8 vitest run",
     "docs": "npx --yes jsdoc-to-markdown -c .jsdoc.json --files 'src/*.js'  > docs/API.md",
     "release": "np",
     "semantic-release": "semantic-release"
@@ -38,7 +40,6 @@
     "type-is": "^1.6.18"
   },
   "devDependencies": {
-    "@adobe/eslint-config-helix": "^2.0.2",
     "@semantic-release/changelog": "^6.0.3",
     "@semantic-release/commit-analyzer": "^13.0.1",
     "@semantic-release/git": "^10.0.1",
@@ -46,10 +47,14 @@
     "@semantic-release/npm": "^13.1.1",
     "@semantic-release/release-notes-generator": "^14.0.3",
     "c8": "^10.1.3",
-    "eslint": "^8.46.0",
     "jsdoc-tsimport-plugin": "^1.0.5",
-    "mocha": "^11.7.1",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.98.0",
     "semantic-release": "^25.0.5",
-    "static-server": "^2.2.1"
+    "static-server": "^2.2.1",
+    "vitest": "^4.0.0"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   }
 }
