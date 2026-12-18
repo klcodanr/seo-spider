@@ -1,7 +1,5 @@
-import {
-  closeSync, createReadStream, ftruncateSync, openSync, writeFileSync,
-} from 'node:fs';
-import lockfile from 'proper-lockfile';
+import { closeSync, createReadStream, ftruncateSync, openSync, writeFileSync } from 'node:fs';
+import { lock } from 'proper-lockfile';
 
 export class CrawlCheckpoint {
   #file;
@@ -18,7 +16,7 @@ export class CrawlCheckpoint {
   }
 
   static async open(path, metadata) {
-    const release = await lockfile.lock(path, {
+    const release = await lock(path, {
       realpath: false,
       // Allow the previous writer's lock to expire after a hard crash.
       retries: { retries: 11, minTimeout: 1000, factor: 1 },
@@ -90,7 +88,10 @@ export class CrawlCheckpoint {
     let committedBytes = 0;
     let metadata;
     const stream = createReadStream(null, {
-      fd: this.#file, autoClose: false, start: 0, encoding: 'utf8',
+      fd: this.#file,
+      autoClose: false,
+      start: 0,
+      encoding: 'utf8',
     });
     for await (const chunk of stream) {
       const lines = chunk.split('\n');
@@ -128,7 +129,10 @@ export class CrawlCheckpoint {
     // Discard a partial final write before appending new responses to the same file.
     if (stream.bytesRead > committedBytes) ftruncateSync(this.#file, committedBytes);
     return {
-      ...metadata, urls, pending: [...pending], completed,
+      ...metadata,
+      urls,
+      pending: [...pending],
+      completed,
     };
   }
 }

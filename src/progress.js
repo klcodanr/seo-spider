@@ -15,8 +15,7 @@ export class Progress {
     this.#debug = options.debug;
 
     this.#progressBar = new cliProgress.SingleBar({
-      format:
-        'Crawling | {bar} | {percentage}% || {value}/{total} URLs || {message}',
+      format: 'Crawling | {bar} | {percentage}% || {value}/{total} URLs || {message}',
     });
   }
 

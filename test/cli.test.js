@@ -1,5 +1,3 @@
-/* eslint-env mocha */
-
 import assert from 'assert';
 import { exec as execCb, spawn } from 'child_process';
 import { promisify } from 'util';
@@ -7,6 +5,7 @@ import { appendFileSync, existsSync, rmSync } from 'fs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import { Server } from './server.js';
 
 async function exec(command) {
@@ -27,15 +26,15 @@ function assertArrayContentsEqual(array1, array2) {
 }
 
 describe('cli Tests', () => {
-  before(async () => server.start());
+  beforeAll(async () => server.start());
   beforeEach(() => {
     try {
       rmSync('dist', { recursive: true });
-    } catch (err) {
+    } catch {
       // just ignore
     }
   });
-  after(() => server.stop());
+  afterAll(() => server.stop());
 
   it('can crawl', async () => {
     const res = await exec('node src/cli.js http://localhost:8000/index.html');
@@ -54,9 +53,7 @@ describe('cli Tests', () => {
   });
 
   it('can ignore external', async () => {
-    const res = await exec(
-      'node src/cli.js -x http://localhost:8000/index.html',
-    );
+    const res = await exec('node src/cli.js -x http://localhost:8000/index.html');
     const report = JSON.parse(res.stdout);
     assertArrayContentsEqual(Object.keys(report), [
       'http://localhost:8000/',
@@ -70,11 +67,13 @@ describe('cli Tests', () => {
   });
 
   it('can extract links from a large compressed page', async () => {
-    const body = gzipSync([
-      '<html><head><title>Large page</title></head><body>',
-      '<div><a href="#section">Skip</a></div>'.repeat(20000),
-      '<a href="/destination" title="Read more">One &amp; two</a></body></html>',
-    ].join(''));
+    const body = gzipSync(
+      [
+        '<html><head><title>Large page</title></head><body>',
+        '<div><a href="#section">Skip</a></div>'.repeat(20000),
+        '<a href="/destination" title="Read more">One &amp; two</a></body></html>',
+      ].join(''),
+    );
     const fixture = createServer((req, res) => {
       if (req.url === '/') {
         res.writeHead(200, {
@@ -98,7 +97,10 @@ describe('cli Tests', () => {
       assert.strictEqual(report[start].meta.title, 'Large page');
       assert.deepStrictEqual(report[start].outLinks, [
         {
-          title: 'Read more', text: 'One & two', target, type: 'resource',
+          title: 'Read more',
+          text: 'One & two',
+          target,
+          type: 'resource',
         },
       ]);
       assert.strictEqual(report[target].statusCode, 200);
@@ -110,29 +112,21 @@ describe('cli Tests', () => {
   });
 
   it('can limit connections', async () => {
-    const res = await exec(
-      'node src/cli.js -c 1 http://localhost:8000/index.html',
-    );
+    const res = await exec('node src/cli.js -c 1 http://localhost:8000/index.html');
     const report = JSON.parse(res.stdout);
     assert.ok(report);
   });
 
   it('can set allowed hosts', async () => {
-    const res = await exec(
-      'node src/cli.js -a host1,127.0.0.1 http://localhost:8000/index.html',
-    );
+    const res = await exec('node src/cli.js -a host1,127.0.0.1 http://localhost:8000/index.html');
     const report = JSON.parse(res.stdout);
     assert.ok(report);
   });
 
   it('can ignore url patterns', async () => {
-    const res = await exec(
-      'node src/cli.js -p page2.html http://localhost:8000/index.html',
-    );
+    const res = await exec('node src/cli.js -p page2.html http://localhost:8000/index.html');
     const report = JSON.parse(res.stdout);
-    assert.ok(
-      !Object.keys(report).includes('http://localhost:8000/page2.html'),
-    );
+    assert.ok(!Object.keys(report).includes('http://localhost:8000/page2.html'));
   });
 
   it('can specify config file', async () => {
@@ -140,9 +134,7 @@ describe('cli Tests', () => {
       'node src/cli.js --config test/res/config.json http://localhost:8000/index.html',
     );
     const report = JSON.parse(res.stdout);
-    assert.ok(
-      !Object.keys(report).includes('http://localhost:8000/page2.html'),
-    );
+    assert.ok(!Object.keys(report).includes('http://localhost:8000/page2.html'));
   });
 
   it('can write JSON', async () => {
@@ -154,11 +146,17 @@ describe('cli Tests', () => {
   });
 
   it('can write the same report when a checkpoint is already complete', async () => {
-    const crawl = await exec('node src/cli.js -x --checkpoint dist/crawl.jsonl http://localhost:8000/index.html');
+    const crawl = await exec(
+      'node src/cli.js -x --checkpoint dist/crawl.jsonl http://localhost:8000/index.html',
+    );
     const resumed = await exec('node src/cli.js --resume dist/crawl.jsonl');
     assert.deepStrictEqual(JSON.parse(resumed.stdout), JSON.parse(crawl.stdout));
-    await assert.rejects(() => exec('node src/cli.js --resume dist/crawl.jsonl --output-json dist/crawl.jsonl'));
-    await assert.rejects(() => exec('node src/cli.js --checkpoint dist/crawl.jsonl http://localhost:8000/index.html'));
+    await assert.rejects(() =>
+      exec('node src/cli.js --resume dist/crawl.jsonl --output-json dist/crawl.jsonl'),
+    );
+    await assert.rejects(() =>
+      exec('node src/cli.js --checkpoint dist/crawl.jsonl http://localhost:8000/index.html'),
+    );
   });
 
   it('resumes pending requests without repeating completed ones after a hard crash', async () => {
@@ -176,8 +174,10 @@ describe('cli Tests', () => {
       } else {
         res.writeHead(200, { 'content-type': 'text/html' });
         const pages = {
-          '/root': '<head><title>Saved page</title></head><a href="/pending">Pending</a><a href="/queued">Queued</a>',
-          '/pending': '<head><title>Retried page</title></head><a href="/">Home</a><a href="/new">New</a>',
+          '/root':
+            '<head><title>Saved page</title></head><a href="/pending">Pending</a><a href="/queued">Queued</a>',
+          '/pending':
+            '<head><title>Retried page</title></head><a href="/">Home</a><a href="/new">New</a>',
         };
         res.end(pages[req.url]);
       }
@@ -187,12 +187,17 @@ describe('cli Tests', () => {
     const start = `http://127.0.0.1:${fixture.address().port}/`;
     const checkpoint = 'dist/interrupted.jsonl';
     const pending = once(fixture, 'pendingRequest');
-    const child = spawn(process.execPath, [
-      'src/cli.js', '-c', '1', '-u', 'Resume test', '--checkpoint', checkpoint, start,
-    ], { stdio: 'ignore' });
+    const child = spawn(
+      process.execPath,
+      ['src/cli.js', '-c', '1', '-u', 'Resume test', '--checkpoint', checkpoint, start],
+      { stdio: 'ignore' },
+    );
     const exited = once(child, 'exit');
     try {
-      await Promise.race([pending, exited.then(() => assert.fail('Crawl exited before the pending request'))]);
+      await Promise.race([
+        pending,
+        exited.then(() => assert.fail('Crawl exited before the pending request')),
+      ]);
       child.kill('SIGKILL');
       await exited;
       interrupted = true;
@@ -216,12 +221,10 @@ describe('cli Tests', () => {
         fixture.close(resolve);
       });
     }
-  }).timeout(20000);
+  }, 20000);
 
   it('can extract meta tags', async () => {
-    const res = await exec(
-      'node src/cli.js -m keywords http://localhost:8000/index.html ',
-    );
+    const res = await exec('node src/cli.js -m keywords http://localhost:8000/index.html ');
     const { meta } = JSON.parse(res.stdout)['http://localhost:8000/'];
     assert.strictEqual(Object.keys(meta).length, 1);
     assert.strictEqual(
@@ -241,9 +244,9 @@ describe('cli Tests', () => {
   });
 
   it('fails with invalid directory', async () => {
-    await assert.rejects(() => exec(
-      'node src/cli.js --output-csv package.json http://localhost:8000/index.html',
-    ));
+    await assert.rejects(() =>
+      exec('node src/cli.js --output-csv package.json http://localhost:8000/index.html'),
+    );
   });
 
   it('can handle request failure', async () => {
