@@ -1,3 +1,15 @@
+# [1.2.0](https://github.com/klcodanr/seo-spider/compare/v1.1.1...v1.2.0) (2026-12-18)
+
+
+### Bug Fixes
+
+* ixing build and dep audit ([104867d](https://github.com/klcodanr/seo-spider/commit/104867de2427a4beda795662f927540aff8df30e))
+
+
+### Features
+
+* resume interrupted crawls ([#63](https://github.com/klcodanr/seo-spider/issues/63)) ([10ae6cb](https://github.com/klcodanr/seo-spider/commit/10ae6cb1abd9eaee070043f4ede1940825b722e4))
+
 ## [1.1.1](https://github.com/klcodanr/seo-spider/compare/v1.1.0...v1.1.1) (2023-10-27)
 
 
