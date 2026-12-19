@@ -26,6 +26,7 @@
     "format": "oxfmt --write src test package.json vitest.config.js .nycrc.json .oxlintrc.json .oxfmtrc.json .github/workflows",
     "format:check": "oxfmt --check src test package.json vitest.config.js .nycrc.json .oxlintrc.json .oxfmtrc.json .github/workflows",
     "test": "c8 vitest run",
+    "load-test": "node scripts/load-test.js",
     "docs": "npx --yes jsdoc-to-markdown -c .jsdoc.json --files 'src/*.js'  > docs/API.md",
     "release": "np",
     "semantic-release": "semantic-release"
@@ -36,6 +37,7 @@
     "commander": "^14.0.0",
     "crawler": "^1.4.0",
     "json-2-csv": "^5.5.9",
+    "lru-cache": "^11.6.0",
     "proper-lockfile": "^4.1.2",
     "type-is": "^1.6.18"
   },
@@ -55,6 +57,6 @@
     "vitest": "^4.0.0"
   },
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": ">=22.13.0"
   }
 }

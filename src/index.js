@@ -103,24 +103,24 @@ export class SeoSpider {
 
   #startUrl;
 
-  #checkpoint;
+  #store;
 
   /**
    * @type {Record<string,UrlInfo>}
    */
-  urls = {};
+  #urls = {};
 
   /**
    * Construct a new SeoSpider
    * @param {string} startUrl the URL to start
    * @param {SeoSpiderOptions} options
    * @param {import('./progress.js').Progress} progress
-   * @param {import('./checkpoint.js').CrawlCheckpoint} [checkpoint]
+   * @param {import('./crawl-store.js').CrawlStore} [store]
    */
-  constructor(startUrl, options, progress, checkpoint) {
+  constructor(startUrl, options, progress, store) {
     this.#options = options;
     this.#progress = progress;
-    this.#checkpoint = checkpoint;
+    this.#store = store;
     this.#startUrl = startUrl;
     const parsedStart = new URL(startUrl);
     this.#hosts.push(parsedStart.host);
@@ -133,12 +133,47 @@ export class SeoSpider {
     }
   }
 
+  /**
+   * The complete result object. In database-backed crawls this is materialized
+   * only when a caller explicitly requests it; the CLI uses iterateUrls().
+   * @returns {Record<string,UrlInfo>}
+   */
+  get urls() {
+    return this.#store ? this.#store.toObject() : this.#urls;
+  }
+
+  *iterateUrls() {
+    if (this.#store) {
+      yield* this.#store.iterateUrls();
+    } else {
+      yield* Object.entries(this.#urls);
+    }
+  }
+
+  *iterateLinks(direction) {
+    if (this.#store) {
+      yield* this.#store.iterateLinks(direction);
+    } else {
+      for (const [url, info] of Object.entries(this.#urls)) {
+        const links = direction === 'in' ? info.inLinks : info.outLinks || [];
+        for (const link of links) {
+          yield direction === 'in' ? { ...link, target: url } : { ...link, source: url };
+        }
+      }
+    }
+  }
+
   crawl(state) {
     if (state) {
-      this.urls = state.urls;
+      this.#urls = state.urls;
       this.#encountered = state.completed;
     }
-    const pending = state ? state.pending : [this.#startUrl];
+    let pending;
+    if (this.#store) {
+      pending = this.#store.claimPending(this.#options.maxConnections || 10);
+    } else {
+      pending = state ? state.pending : [this.#startUrl];
+    }
     if (pending.length === 0) return Promise.resolve();
     this.#progress.start(`Starting crawl of ${this.#startUrl}`);
     const crawler = new Crawler({
@@ -157,14 +192,18 @@ export class SeoSpider {
         } else {
           this.handleResponse(res, crawler);
         }
-        this.#checkpoint?.commit(res.options.uri);
+        this.#store?.commit(res.options.uri);
+        if (this.#store) {
+          const next = this.#store.claimPending(1);
+          if (next.length > 0) crawler.queue(next);
+        }
         done();
       },
       logger: this.#progress,
     });
     crawler.on('request', () => this.#progress.increment());
     crawler.on('schedule', (op) => {
-      this.#encountered.add(op.uri);
+      if (!this.#store) this.#encountered.add(op.uri);
       this.#progress.incrementTotal();
     });
 
@@ -178,11 +217,15 @@ export class SeoSpider {
   }
 
   getUrlInfo(url, includeDetails = false) {
-    if (!this.urls[url]) {
-      this.urls[url] = { url, inLinks: [] };
+    if (this.#store) {
+      const info = this.#store.getUrlInfo(url);
+      this.#store.touch(info, includeDetails);
+      return info;
     }
-    const info = this.urls[url];
-    this.#checkpoint?.touch(info, includeDetails);
+    if (!this.#urls[url]) {
+      this.#urls[url] = { url, inLinks: [] };
+    }
+    const info = this.#urls[url];
     return info;
   }
 
@@ -222,9 +265,15 @@ export class SeoSpider {
         source: op.url,
         type: op.type,
       });
-      if (!this.#encountered.has(link)) {
-        op.crawler.queue(link);
-        this.#checkpoint?.queue(link);
+      const encountered = this.#store
+        ? this.#store.hasEncountered(link)
+        : this.#encountered.has(link);
+      if (!encountered) {
+        if (this.#store) {
+          this.#store.queue(link);
+        } else {
+          op.crawler.queue(link);
+        }
       }
       return {
         ...additional,
