@@ -1,3 +1,10 @@
+# [1.3.0](https://github.com/klcodanr/seo-spider/compare/v1.2.0...v1.3.0) (2026-12-19)
+
+
+### Features
+
+* store crawl state in SQLite ([#65](https://github.com/klcodanr/seo-spider/issues/65)) ([867e808](https://github.com/klcodanr/seo-spider/commit/867e8082a5891a7db4c988efd687aa2226bd47c2))
+
 # [1.2.0](https://github.com/klcodanr/seo-spider/compare/v1.1.1...v1.2.0) (2026-12-18)
 
 
